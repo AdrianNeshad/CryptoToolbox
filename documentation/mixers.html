@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob: data:; media-src 'self' blob: data:; base-uri 'self'; form-action 'self'">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mixers &amp; CoinJoin</title>
+    <script>
+        (function () {
+            try {
+                var params = new URLSearchParams(location.search);
+                var fromParent = params.get('theme');
+                var saved = localStorage.getItem('theme');
+                var theme = (fromParent === 'light' || fromParent === 'dark') ? fromParent
+                    : (saved === 'light' || saved === 'dark') ? saved : 'dark';
+                document.documentElement.setAttribute('data-theme', theme);
+                if (fromParent === 'light' || fromParent === 'dark') {
+                    localStorage.setItem('theme', fromParent);
+                }
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
+    <style>
+        :root {
+            --bg: #1e1e23;
+            --surface: #28282d;
+            --surface-hover: #323238;
+            --border: #3a3a40;
+            --border-hover: #4a4a52;
+            --text: #e8e8ed;
+            --text-muted: #98989f;
+            --accent: #0a84ff;
+            --accent-soft: rgba(10, 132, 255, 0.16);
+            --success: #30d158;
+            --success-soft: rgba(48, 209, 88, 0.15);
+            --warning: #ff9f0a;
+            --warning-soft: rgba(255, 159, 10, 0.15);
+            --error: #ff453a;
+            --error-soft: rgba(255, 69, 58, 0.14);
+            --code-bg: #161619;
+            --mark: rgba(255, 214, 10, 0.32);
+        }
+
+        [data-theme="light"] {
+            --bg: #efeff2;
+            --surface: #fafafb;
+            --surface-hover: #ededf0;
+            --border: #dadade;
+            --border-hover: #c2c2c8;
+            --text: #1d1d1f;
+            --text-muted: #66666c;
+            --accent: #007aff;
+            --accent-soft: rgba(0, 122, 255, 0.12);
+            --success: #248a3d;
+            --success-soft: rgba(36, 138, 61, 0.14);
+            --warning: #c46a00;
+            --warning-soft: rgba(255, 149, 0, 0.15);
+            --error: #d70015;
+            --error-soft: rgba(255, 59, 48, 0.12);
+            --code-bg: #f2f2f5;
+            --mark: rgba(255, 204, 0, 0.42);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            line-height: 1.5;
+            font-size: 15px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+
+        main {
+            padding: 24px 16px 60px;
+            max-width: 1240px;
+            margin: auto;
+        }
+
+        a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        code,
+        .mono {
+            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 12.5px;
+        }
+
+        p code,
+        li code,
+        td code {
+            background: var(--code-bg);
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            padding: 0 4px;
+            word-break: break-all;
+        }
+
+        mark {
+            background: var(--mark);
+            color: inherit;
+            border-radius: 2px;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        /* ---------- left column: header, tabs, index ---------- */
+        .index {
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .page-header h1 {
+            font-size: 21px;
+            font-weight: 650;
+            letter-spacing: -0.02em;
+            margin: 0;
+        }
+
+        .page-header p {
+            margin: 5px 0 0;
+            color: var(--text-muted);
+            font-size: 12.5px;
+            line-height: 1.45;
+        }
+
+        .tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 3px;
+            padding: 3px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+
+        .tab {
+            font: inherit;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--text-muted);
+            background: none;
+            border: none;
+            border-radius: 7px;
+            padding: 6px 8px;
+            cursor: pointer;
+        }
+
+        .tab:hover {
+            color: var(--text);
+        }
+
+        .tab[aria-selected="true"] {
+            background: var(--accent-soft);
+            color: var(--accent);
+        }
+
+        .pane {
+            min-width: 0;
+        }
+
+        .search {
+            position: relative;
+            display: block;
+        }
+
+        .search svg {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            width: 15px;
+            height: 15px;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        .search input {
+            width: 100%;
+            font: inherit;
+            font-size: 13.5px;
+            color: var(--text);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            padding: 8px 10px 8px 31px;
+            outline: none;
+        }
+
+        .search input:focus {
+            border-color: var(--accent);
+        }
+
+        .search input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+
+        .chip {
+            font: inherit;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--text-muted);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 3px 9px;
+            cursor: pointer;
+        }
+
+        .chip:hover {
+            color: var(--text);
+            border-color: var(--border-hover);
+        }
+
+        .chip[aria-pressed="true"] {
+            background: var(--accent-soft);
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .svc-list {
+            overflow-y: auto;
+            min-height: 0;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 6px;
+        }
+
+        .svc-group {
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.07em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            padding: 10px 8px 4px;
+        }
+
+        .svc-group:first-child {
+            padding-top: 4px;
+        }
+
+        .svc {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            width: 100%;
+            text-align: left;
+            font: inherit;
+            color: var(--text);
+            background: none;
+            border: none;
+            border-radius: 8px;
+            padding: 6px 8px;
+            cursor: pointer;
+        }
+
+        .svc:hover {
+            background: var(--surface-hover);
+        }
+
+        .svc[aria-current="true"] {
+            background: var(--accent-soft);
+        }
+
+        .svc[aria-current="true"] .svc-name {
+            color: var(--accent);
+        }
+
+        .dot {
+            flex: none;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-muted);
+        }
+
+        .dot.live {
+            background: var(--success);
+        }
+
+        .dot.dead {
+            background: var(--error);
+        }
+
+        .dot.mixed {
+            background: var(--warning);
+        }
+
+        .svc-text {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .svc-name {
+            font-size: 13.5px;
+            font-weight: 600;
+            line-height: 1.3;
+        }
+
+        .svc-sub {
+            font-size: 11.5px;
+            color: var(--text-muted);
+            line-height: 1.3;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .svc-empty {
+            font-size: 13px;
+            color: var(--text-muted);
+            padding: 10px 8px;
+        }
+
+        .legend-dots {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 12px;
+            font-size: 11.5px;
+            color: var(--text-muted);
+            padding: 0 4px;
+        }
+
+        .legend-dots span {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .svc-select {
+            display: none;
+            width: 100%;
+            font: inherit;
+            font-size: 14px;
+            color: var(--text);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            padding: 8px 10px;
+        }
+
+        /* ---------- detail ---------- */
+        .detail {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .d-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 14px;
+        }
+
+        .d-head h2 {
+            font-size: 22px;
+            font-weight: 650;
+            letter-spacing: -0.015em;
+            margin: 0;
+        }
+
+        .d-head .aka {
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-muted);
+            margin-left: 6px;
+        }
+
+        .d-head .lede {
+            margin: 6px 0 0;
+            color: var(--text-muted);
+            font-size: 14px;
+            max-width: 720px;
+        }
+
+        .st {
+            flex: none;
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 650;
+            white-space: nowrap;
+        }
+
+        .st.live {
+            background: var(--success-soft);
+            color: var(--success);
+        }
+
+        .st.dead {
+            background: var(--error-soft);
+            color: var(--error);
+        }
+
+        .st.mixed {
+            background: var(--warning-soft);
+            color: var(--warning);
+        }
+
+        .glance {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 8px;
+        }
+
+        .tile {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 9px 12px;
+        }
+
+        .tile-k {
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+
+        .tile-v {
+            font-size: 13.5px;
+            margin-top: 2px;
+        }
+
+        .block {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px 16px;
+        }
+
+        .block h3 {
+            font-size: 14px;
+            font-weight: 650;
+            margin: 0 0 10px;
+        }
+
+        .block h4 {
+            font-size: 12.5px;
+            font-weight: 650;
+            color: var(--text-muted);
+            margin: 14px 0 6px;
+        }
+
+        .block h4:first-of-type {
+            margin-top: 0;
+        }
+
+        .block p {
+            margin: 0 0 8px;
+            font-size: 13.5px;
+        }
+
+        ol.checks,
+        ul.bul {
+            margin: 0;
+            padding-left: 20px;
+            font-size: 13.5px;
+        }
+
+        ol.checks li,
+        ul.bul li {
+            margin-bottom: 5px;
+        }
+
+        ol.checks li:last-child,
+        ul.bul li:last-child {
+            margin-bottom: 0;
+        }
+
+        .verified {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 4px 8px;
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border);
+            font-size: 11.5px;
+            color: var(--text-muted);
+        }
+
+        .vb {
+            display: inline-block;
+            padding: 1px 7px;
+            border-radius: 5px;
+            font-size: 10.5px;
+            font-weight: 650;
+            border: 1px solid transparent;
+            white-space: nowrap;
+        }
+
+        .vb-code {
+            background: var(--success-soft);
+            color: var(--success);
+        }
+
+        .vb-res {
+            background: var(--accent-soft);
+            color: var(--accent);
+        }
+
+        .vb-off {
+            color: var(--accent);
+            border-color: var(--accent);
+        }
+
+        .vb-calc {
+            background: var(--surface-hover);
+            color: var(--text-muted);
+            border-color: var(--border);
+        }
+
+        .vb-unv,
+        .tag-unv {
+            background: var(--warning-soft);
+            color: var(--warning);
+        }
+
+        .tag-unv {
+            display: inline-block;
+            margin-left: 4px;
+            padding: 0 6px;
+            border-radius: 5px;
+            font-size: 10.5px;
+            font-weight: 650;
+            vertical-align: 1px;
+        }
+
+        /* ---------- transaction diagram ---------- */
+        .tx {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr);
+            align-items: center;
+            gap: 8px;
+        }
+
+        .tx-col {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .tx-h {
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+
+        .tx-mid {
+            text-align: center;
+            color: var(--text-muted);
+        }
+
+        .tx-mid svg {
+            width: 54px;
+            height: 24px;
+        }
+
+        .ux {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            border: 1px solid var(--border-hover);
+            background: var(--bg);
+            border-radius: 7px;
+            padding: 6px 9px;
+            font-size: 12.5px;
+            min-height: 32px;
+        }
+
+        .ux-n {
+            flex: none;
+            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 11.5px;
+            color: var(--text-muted);
+        }
+
+        .k-mix {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+        }
+
+        .k-premix {
+            border-color: var(--accent);
+            border-style: dashed;
+        }
+
+        .k-change {
+            border-style: dashed;
+            color: var(--text-muted);
+        }
+
+        .k-fee {
+            border-color: var(--warning);
+            background: var(--warning-soft);
+        }
+
+        .k-data {
+            border-style: dotted;
+            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 11.5px;
+        }
+
+        .k-pay {
+            border-color: var(--success);
+            background: var(--success-soft);
+        }
+
+        .tx-cap {
+            margin: 10px 0 0;
+            font-size: 12.5px;
+            color: var(--text-muted);
+        }
+
+        .tx+h4,
+        .flow+h4 {
+            margin-top: 18px !important;
+        }
+
+        .flow {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: 6px;
+        }
+
+        .fnode {
+            flex: 1 1 150px;
+            border: 1px solid var(--border-hover);
+            background: var(--bg);
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 12.5px;
+        }
+
+        .fnode b {
+            display: block;
+            font-size: 12.5px;
+        }
+
+        .fnode span {
+            color: var(--text-muted);
+            font-size: 12px;
+        }
+
+        .farrow {
+            flex: none;
+            align-self: center;
+            color: var(--text-muted);
+        }
+
+        /* ---------- small tables ---------- */
+        .mini-wrap {
+            overflow-x: auto;
+        }
+
+        table.mini {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        table.mini th {
+            text-align: left;
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            padding: 6px 10px;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+
+        table.mini td {
+            padding: 7px 10px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+        }
+
+        table.mini tr:last-child td {
+            border-bottom: none;
+        }
+
+        table.mini td.m {
+            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 12.5px;
+            white-space: nowrap;
+        }
+
+        /* ---------- addresses ---------- */
+        .addr {
+            padding: 9px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .addr:first-of-type {
+            padding-top: 0;
+        }
+
+        .addr:last-of-type {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .addr-l {
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .addr-note {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        .vals {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            margin-top: 5px;
+        }
+
+        .val {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .val-k {
+            flex: none;
+            min-width: 92px;
+            font-size: 11.5px;
+            color: var(--text-muted);
+        }
+
+        .val code {
+            font-size: 12px;
+            word-break: break-all;
+            color: var(--text);
+            user-select: all;
+        }
+
+        .copy {
+            flex: none;
+            font: inherit;
+            font-size: 11px;
+            color: var(--text-muted);
+            background: none;
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            padding: 0 6px;
+            cursor: pointer;
+        }
+
+        .copy:hover {
+            color: var(--accent);
+            border-color: var(--accent);
+        }
+
+        details.more summary {
+            cursor: pointer;
+            color: var(--accent);
+            font-size: 12.5px;
+            margin-top: 6px;
+        }
+
+        .denoms {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px 12px;
+            margin-top: 6px;
+            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 11.5px;
+        }
+
+        .links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .links a,
+        .links span.nolink {
+            font-size: 12.5px;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            padding: 3px 9px;
+            background: var(--bg);
+        }
+
+        .links span.nolink {
+            color: var(--text-muted);
+        }
+
+        ul.src {
+            margin: 0;
+            padding-left: 18px;
+            font-size: 12.5px;
+            color: var(--text-muted);
+        }
+
+        ul.src li {
+            margin-bottom: 3px;
+        }
+
+        /* ---------- identify / tools / sources ---------- */
+        .lede {
+            color: var(--text-muted);
+            font-size: 13.5px;
+            margin: 0 0 12px;
+            max-width: 860px;
+        }
+
+        .view h2 {
+            font-size: 18px;
+            font-weight: 650;
+            margin: 0 0 4px;
+        }
+
+        .table-wrap {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            overflow-x: auto;
+        }
+
+        table.cmp {
+            width: 100%;
+            min-width: 860px;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        table.cmp th {
+            background: var(--surface-hover);
+            text-align: left;
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+
+        table.cmp td {
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+            color: var(--text-muted);
+        }
+
+        table.cmp td:first-child {
+            color: var(--text);
+            font-weight: 650;
+            white-space: nowrap;
+        }
+
+        table.cmp tr:last-child td {
+            border-bottom: none;
+        }
+
+        table.cmp tbody tr {
+            cursor: pointer;
+        }
+
+        table.cmp tbody tr:hover td {
+            background: var(--surface-hover);
+        }
+
+        table.cmp td.tell {
+            color: var(--text);
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px 14px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .card h3 {
+            font-size: 13px;
+            font-weight: 650;
+            margin: 0 0 5px;
+            color: var(--text);
+        }
+
+        .card p {
+            margin: 0;
+        }
+
+        /* Desktop: app shell like the Toolbox sidebar. The left column (title,
+           tabs, search, service list) stays put; the right side is one scroll pane. */
+        @media (min-width: 641px) {
+            body {
+                height: 100vh;
+                overflow: hidden;
+            }
+
+            main {
+                height: 100vh;
+                display: grid;
+                grid-template-columns: 260px minmax(0, 1fr);
+                gap: 24px;
+                padding: 0 20px;
+            }
+
+            .index {
+                height: 100vh;
+                padding: 20px 0 16px;
+            }
+
+            .svc-list {
+                flex: 1;
+                overscroll-behavior: contain;
+            }
+
+            .pane {
+                height: 100vh;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                padding: 20px 8px 40px 0;
+            }
+        }
+
+        @media (min-width: 641px) and (max-width: 900px) {
+            main {
+                grid-template-columns: 220px minmax(0, 1fr);
+                gap: 16px;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .index {
+                margin-bottom: 16px;
+            }
+
+            .svc-list,
+            .legend-dots {
+                display: none;
+            }
+
+            .svc-select {
+                display: block;
+            }
+
+            .d-head {
+                flex-direction: column;
+                gap: 8px;
+            }
+
+            .tx {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .tx-mid svg {
+                transform: rotate(90deg);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <aside class="index">
+            <header class="page-header">
+                <h1>Mixers &amp; CoinJoin</h1>
+                <p>How to recognise coinjoins, custodial mixers and smart-contract mixing pools on-chain, and what can
+                    link users back. Every fact names the source it was checked against.</p>
+            </header>
+
+            <div class="tabs" role="tablist">
+                <button class="tab" role="tab" data-view="services" aria-selected="true">Services</button>
+                <button class="tab" role="tab" data-view="identify" aria-selected="false">Identify a tx</button>
+            </div>
+
+            <label class="search">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8" />
+                    <path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                </svg>
+                <input id="q" type="search" autocomplete="off" spellcheck="false"
+                    placeholder="Name, address, txid, topic…" title="Press / to focus, Esc to clear" aria-label="Search services">
+            </label>
+            <div class="chips" id="group-chips" aria-label="Filter by kind"></div>
+            <select class="svc-select" id="svc-select" aria-label="Choose a service"></select>
+            <nav class="svc-list" id="svc-list" aria-label="Services"></nav>
+            <div class="legend-dots">
+                <span><i class="dot live"></i>Active</span>
+                <span><i class="dot mixed"></i>Partly</span>
+                <span><i class="dot dead"></i>Shut down</span>
+            </div>
+        </aside>
+
+        <div class="pane" id="pane">
+            <!-- ================= Services ================= -->
+            <section class="view" id="view-services">
+                <article class="detail" id="detail" aria-live="polite"></article>
+            </section>
+
+            <!-- ================= Identify ================= -->
+            <section class="view" id="view-identify" hidden>
+                <h2>Identify a Bitcoin transaction</h2>
+                <p class="lede">Side-by-side shapes of the coinjoin types, for matching a transaction you are looking at.
+                    Click a row for the full profile.</p>
+                <div class="table-wrap">
+                    <table class="cmp" id="cmp"></table>
+                </div>
+
+                <h2 style="margin-top:28px">Terms used on this page</h2>
+                <div class="cards" id="terms"></div>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        (function () {
+            window.addEventListener('message', function (event) {
+                if (event.source !== window.parent) return;
+                var data = event.data;
+                if (data && data.source === 'cryptotoolbox' && data.type === 'theme' &&
+                    (data.theme === 'light' || data.theme === 'dark')) {
+                    document.documentElement.setAttribute('data-theme', data.theme);
+                    try { localStorage.setItem('theme', data.theme); } catch (e) { /* ignored */ }
+                }
+            });
+
+            /* ================= verification levels ================= */
+            var V = {
+                code: ['vb-code', 'Source code', "Checked in the implementation's own source code"],
+                res: ['vb-res', 'Research', 'Published detection heuristic, measurement or research code'],
+                off: ['vb-off', 'Official', 'Project documentation, release notes or a government publication'],
+                calc: ['vb-calc', 'Computed', 'Computed locally from a verified definition'],
+                unv: ['vb-unv', 'Unverified', 'No primary source found; listed for completeness']
+            };
+
+            /* ================= sources ================= */
+            var SRC = {
+                schno: ['Schnoering & Vazirgiannis, Heuristics for Detecting CoinJoin Transactions (2023)', 'https://arxiv.org/abs/2311.12491'],
+                stutz: ['Stütz, Stockinger, Moreno-Sanchez, Haslhofer, Maffei, Adoption and Actual Privacy of Decentralized CoinJoin Implementations', 'https://arxiv.org/abs/2109.10229'],
+                tutela: ['Wu, McTighe, Wang et al., Tutela: assessing user privacy on Ethereum and Tornado Cash', 'https://arxiv.org/abs/2201.06811'],
+                dump: ['Dumplings — Scanner.cs, Constants.cs (nopara73)', 'https://github.com/nopara73/Dumplings'],
+                crocs: ['crocs-muni coinjoin-analysis — cj_consts.py', 'https://github.com/crocs-muni/coinjoin-analysis'],
+                wasabi: ['WalletWasabi — WabiSabiConfig.cs, DenominationBuilder.cs', 'https://github.com/WalletWasabi/WalletWasabi'],
+                wrel20: ['Wasabi Wallet 2.0 release notes (v2.0.0.0)', 'https://github.com/zkSNACKs/WalletWasabi/releases/tag/v2.0.0.0'],
+                wrel281: ['Wasabi Wallet v2.0.8.1 release notes', 'https://github.com/zkSNACKs/WalletWasabi/releases/tag/v2.0.8.1'],
+                wblog: ['Wasabi blog: zkSNACKs discontinuing coordination on 1 June 2024', 'https://blog.wasabiwallet.io/zksnacks-is-discontinuing-its-coinjoin-coordination-service-1st-of-june/'],
+                wpc: ['whirlpool-client — Tx0Service.java', 'https://github.com/Samourai-Wallet/whirlpool-client'],
+                wpp: ['whirlpool-protocol — WhirlpoolFee.java', 'https://github.com/Samourai-Wallet/whirlpool-protocol'],
+                sfee: ['Samourai: changes to Whirlpool mixing fees (March 2021)', 'https://medium.com/samourai-wallet/changes-to-whirlpool-mixing-fees-effective-march-2021-30c8a2a59aed'],
+                samand: ['samourai-wallet-android — RicochetMeta.java', 'https://github.com/Samourai-Wallet/samourai-wallet-android'],
+                atlas: ['Atlas21: Ashigaru brings back Whirlpool', 'https://atlas21.com/ashigaru-brings-back-whirlpool-on-chain-privacy-coinjoin-returns/'],
+                jm: ['joinmarket-clientserver — taker.py, wallet.py, configure.py, secp256k1_transaction.py, docs', 'https://github.com/JoinMarket-Org/joinmarket-clientserver'],
+                sparrow: ['Sparrow: Spending privately', 'https://www.sparrowwallet.com/docs/spending-privately.html'],
+                mempool: ['mempool — frontend transaction.utils.ts', 'https://github.com/mempool/mempool'],
+                dash: ['Dash Core — coinjoin/common.h, chainparams.cpp', 'https://github.com/dashpay/dash'],
+                ec: ['Electron Cash fusion plugin — fusion.py, protocol.py, server.py, util.py', 'https://github.com/Electron-Cash/Electron-Cash'],
+                tc: ['Tornado Cash — tornado-core Tornado.sol, tornado-cli config.js, TornadoProxy.sol', 'https://github.com/tornadocash'],
+                ofactc: ['OFAC: Tornado Cash designation, 8 Aug 2022', 'https://ofac.treasury.gov/recent-actions/20220808'],
+                delist: ['US Treasury: Tornado Cash delisting, 21 Mar 2025', 'https://home.treasury.gov/news/press-releases/sb0057'],
+                rg: ['Railgun shared-models — network-config.ts', 'https://github.com/Railgun-Community/shared-models'],
+                pp: ['0xbow privacy-pools-core — deployments.md, PrivacyPool.sol, IPrivacyPool.sol', 'https://github.com/0xbow-io/privacy-pools-core'],
+                block: ['The Block: 0xbow unveils Privacy Pools (31 Mar 2025)', 'https://www.theblock.co/post/348959'],
+                dojsam: ['DOJ SDNY: Samourai Wallet founders charged (24 Apr 2024)', 'https://www.justice.gov/usao-sdny/pr/founders-and-ceo-cryptocurrency-mixing-service-arrested-and-charged-money-laundering'],
+                dojchip: ['DOJ EDPA: ChipMixer takedown (15 Mar 2023)', 'https://www.justice.gov/usao-edpa/pr/justice-department-investigation-leads-takedown-darknet-cryptocurrency-mixer-processed'],
+                euchip: ['Europol: ChipMixer infrastructure taken down', 'https://www.europol.europa.eu/media-press/newsroom/news/one-of-darkwebs-largest-cryptocurrency-laundromats-washed-out'],
+                ofacbl: ['OFAC: Blender.io designation, 6 May 2022', 'https://ofac.treasury.gov/recent-actions/20220506'],
+                ofacsb: ['OFAC: Sinbad designation, 29 Nov 2023', 'https://ofac.treasury.gov/recent-actions/20231129'],
+                trsb: ['US Treasury press release jy1933 (Sinbad)', 'https://home.treasury.gov/news/press-releases/jy1933'],
+                dojfog: ['DOJ: Bitcoin Fog operator convicted (12 Mar 2024)', 'https://www.justice.gov/opa/pr/bitcoin-fog-operator-convicted-money-laundering-conspiracy'],
+                dojhelix: ['DOJ: Helix operator pleads guilty (18 Aug 2021)', 'https://www.justice.gov/opa/pr/ohio-resident-pleads-guilty-operating-darknet-based-bitcoin-mixer-laundered-over-300-million']
+            };
+
+            /* ================= tools ================= */
+            var TOOLS = [
+                { id: 'mempool', name: 'mempool.space', url: 'https://mempool.space', chain: 'BTC', st: 'live', stt: 'Online', v: [['code', 'transaction.utils.ts']], use: 'Flags likely coinjoins, consolidations and batch payouts on every transaction.' },
+                { id: 'amiexposed', name: 'am-i.exposed', url: 'https://am-i.exposed', chain: 'BTC', st: 'live', stt: 'Online', v: [['off', 'Site description']], use: 'Privacy score for an address or txid from 33 chain-analysis heuristics, computed client-side.' },
+                { id: 'dumplings', name: 'Dumplings', url: 'https://github.com/nopara73/Dumplings', chain: 'BTC', st: 'live', stt: 'Open source', v: [['code', 'Scanner.cs']], use: "Scans a Bitcoin Core node for Wasabi 1/2, Whirlpool, Tx0 and other equal-output coinjoins and their post-mix spends. Written by Wasabi's creator." },
+                { id: 'crocs', name: 'coinjoin-analysis', url: 'https://github.com/crocs-muni/coinjoin-analysis', chain: 'BTC', st: 'live', stt: 'Open source', v: [['res', 'cj_consts.py']], use: 'Masaryk University analysis of Wasabi 1/2 coordinators and Whirlpool / Ashigaru pools, built on Dumplings output.' },
+                { id: 'boltzmann', name: 'Boltzmann', url: 'https://github.com/Samourai-Wallet/boltzmann', chain: 'BTC', st: 'mixed', stt: 'Unmaintained', v: [['res', 'Repository description']], use: "Computes a transaction's entropy and the link probability between each input and output. Last push April 2020." },
+                { id: 'wobs', name: 'whirlpool-observer', url: 'https://github.com/rottenwheel/whirlpool-observer', chain: 'BTC', st: 'live', stt: 'Open source', v: [['res', 'Repository description']], use: 'Dashboard of Ashigaru Whirlpool mixes and Tx0 activity.' },
+                { id: 'ashi', name: 'Ashi-Whirlpool-Analysis', url: 'https://github.com/Ziya-Sadr/Ashi-Whirlpool-Analysis', chain: 'BTC', st: 'live', stt: 'Open source', v: [['res', 'Repository description']], use: 'Python tool for Ashigaru Whirlpool: unspent capacity, anonymity set and UTXO counts.' },
+                { id: 'oxt', name: 'OXT.me', url: '', chain: 'BTC', st: 'dead', stt: 'Unreachable', v: [['res', 'Stütz et al. §3.2']], use: 'Explorer connected to Samourai. Published Whirlpool transaction snapshots that researchers used as ground truth.' },
+                { id: 'kycp', name: 'KYCP.org', url: '', chain: 'BTC', st: 'dead', stt: 'Unreachable', v: [['unv', 'No response 2026-11-28']], use: '“Know Your Coin Privacy” transaction visualiser.' },
+                { id: 'walletexplorer', name: 'WalletExplorer', url: 'https://walletexplorer.com', chain: 'BTC', st: 'live', stt: 'Responds', v: [['unv', 'Features not checked']], use: 'Address clustering and service labels.' },
+                { id: 'blockchair', name: 'Blockchair Privacy-o-meter', url: 'https://blockchair.com/bitcoin/privacy-o-meter', chain: 'BTC and others', st: 'live', stt: 'Responds', v: [['unv', 'Bot-protected, features not checked']], use: 'Transaction privacy rating.' },
+                { id: 'etherscan', name: 'Etherscan label “Tornado.Cash”', url: 'https://etherscan.io/accounts/label/tornado-cash', chain: 'ETH', st: 'live', stt: 'Online', v: [['off', 'Etherscan label page']], use: 'Labels such as “Tornado.Cash: 0.1 ETH” on the pool contracts; follow deposits and withdrawals per pool.' },
+                { id: 'tutela', name: 'Tutela', url: 'https://arxiv.org/abs/2201.06811', chain: 'ETH', st: 'dead', stt: 'Site unreachable', v: [['res', 'arXiv 2201.06811']], use: "Applied five Tornado heuristics and reported each pool's “true” anonymity set. tutela.xyz is down; the paper remains." },
+                { id: 'arkham', name: 'Arkham, Breadcrumbs', url: 'https://intel.arkm.com', chain: 'Multi-chain', st: 'live', stt: 'Responds', v: [['unv', 'Bot-protected, features not checked']], use: 'Commercial entity labels and flow graphs.' },
+                { id: 'ofac', name: 'OFAC Sanctions List Service', url: 'https://ofac.treasury.gov/sanctions-list-service', chain: 'All', st: 'live', stt: 'Online', v: [['off', 'US Treasury']], use: 'The SDN list, including its “Digital Currency Address” entries.' },
+                { id: 'dashexp', name: 'insight.dash.org', url: 'https://insight.dash.org', chain: 'DASH', st: 'live', stt: 'Online', v: [['off', 'Project explorer']], use: 'Look up Dash CoinJoin denominations.' },
+                { id: 'xecexp', name: 'explorer.e.cash', url: 'https://explorer.e.cash', chain: 'XEC', st: 'live', stt: 'Online', v: [['off', 'Project explorer']], use: 'Look up CashFusion OP_RETURN outputs on eCash.' }
+            ];
+
+            /* ================= services ================= */
+            var GROUPS = [
+                ['btc', 'Bitcoin coinjoin'],
+                ['other', 'Other chains'],
+                ['contract', 'Smart contracts'],
+                ['custodial', 'Custodial mixers']
+            ];
+
+            var WHIRLPOOL_SHAPE = {
+                ins: [['Remix inputs', 'exactly d', '1–4', 'mix'], ['Premix inputs', 'd … d + 0.0011 BTC', '1–4', 'premix']],
+                outs: [['Mix outputs', 'exactly d', '5', 'mix']],
+                cap: '5 inputs → 5 equal outputs at the pool value d. No fee output; the coordinator is paid in Tx0.'
+            };
+
+            var S = [
+                {
+                    id: 'wasabi2', g: 'btc', name: 'Wasabi Wallet 2.x', aka: 'WabiSabi', st: 'live', stt: 'Active',
+                    sub: 'Coordinated coinjoin, 2022–',
+                    lede: 'Large coordinated coinjoins with many standard-denomination outputs. Since zkSNACKs stopped on 1 June 2024, rounds run on independent coordinators.',
+                    glance: [['Chain', 'BTC'], ['Typical size', '50+ inputs'], ['Scripts', 'P2WPKH, P2TR'], ['Coordinator fee', '0 % default (opt-in)']],
+                    shape: {
+                        ins: [['Inputs', 'P2WPKH / P2TR, sorted by value ↓', '50+', '']],
+                        outs: [['Standard denominations', 'sorted by value ↓', '> 80 %', 'mix'], ['Change', 'at most 1 per participant', '', 'change'], ['Coordinator fee', 'fresh address per round', '0–1', 'fee']],
+                        cap: 'One round can give a participant the same denomination several times.'
+                    },
+                    checks: [
+                        'All inputs P2WPKH or P2TR; all outputs P2WPKH or P2TR.',
+                        'Inputs and outputs are <b>sorted by value, descending</b>.',
+                        'More than 80 % of outputs are in the standard denomination set (see below).',
+                        'At least 50 inputs in zkSNACKs rounds (coordinator default MinInputCountByRound = 100 × 0.5); blame rounds 40. Smaller coordinators can set fewer.',
+                        'No input below 5 000 sat (MinRegistrableAmount).'
+                    ],
+                    checksV: [['code', 'WabiSabiConfig.cs'], ['res', 'Dumplings Scanner.cs']],
+                    amounts: {
+                        html: '<p>Standard denominations are every value of 2<sup>n</sup>, 3<sup>n</sup>, 2·3<sup>n</sup>, 10<sup>n</sup>, 2·10<sup>n</sup> and 5·10<sup>n</sup> sat between the round\'s minimum and maximum output amount. With Dumplings\' bounds (5 000 sat – 1 343.75 BTC) that is <b>78 values</b>.</p><details class="more"><summary>Show all 78 (sat)</summary><div class="denoms" id="ww2-denoms"></div></details>' +
+                            '<h4>Coordinator fees</h4><ul class="bul"><li>zkSNACKs: 0.3 % on inputs above 0.01 BTC; 0.01 BTC and below, and remixes, free.</li><li>Before v2.0.8.1 clients rejected fees above 1 %; since v2.0.8.1 the default maximum is 0 % and users opt in to paid coordinators.</li></ul>',
+                        v: [['code', 'DenominationBuilder.cs'], ['calc', 'list generated from the same rule'], ['off', 'release notes v2.0.0.0, v2.0.8.1']]
+                    },
+                    addr: [
+                        { l: 'First coinjoin per coordinator', note: 'Seed transactions research code walks forward from', vals: [['zkSNACKs', 'd31c2b4d71eb143b23bb87919dda7fdfecee337ffa1468d1c431ece37698f918'], ['kruw.io', '1be2abf3434a74c3fa76f6b24294fa9ce7cc6afc3a741ee4332c48da657784ac'], ['Ginger Wallet', '75d060816ca08d067a91ba982e330aba7c5a2d50db2605403567989370120a66'], ['OpenCoordinator', '9a15e204577d2a7c7c1861d2f9225a24add5cbdb64ade6c9b90bc2f9a6f21260']], v: [['res', 'cj_consts.py']] }
+                    ],
+                    timeline: [['15 Jun 2022', 'Wasabi 2.0 released'], ['18 Jun 2022', 'First zkSNACKs round'], ['18 May 2024', 'kruw.io coordinator starts'], ['1 Jun 2024', 'zkSNACKs stops coordinating (Trezor Suite and BTCPay Server used it too)'], ['2 Jun 2024', 'Ginger Wallet coordinator starts'], ['2 May 2025', 'OpenCoordinator starts']],
+                    timelineV: [['off', 'release notes, Wasabi blog'], ['res', 'cj_consts.py']],
+                    demix: ['A non-standard output value can only be change or the coordinator fee (Schnoering eq. 25), and change is not mixed.', 'Post-mix outputs spent together are linked by common-input ownership.'],
+                    demixV: [['res', 'Schnoering & Vazirgiannis; Stütz et al.']],
+                    tools: ['mempool', 'dumplings', 'crocs', 'amiexposed'],
+                    src: ['wasabi', 'wrel20', 'wrel281', 'wblog', 'dump', 'crocs', 'schno']
+                },
+                {
+                    id: 'wasabi1', g: 'btc', name: 'Wasabi Wallet 1.x', aka: 'ZeroLink', st: 'dead', stt: 'Shut down',
+                    sub: 'Coordinated coinjoin, 2018–2024',
+                    lede: 'Chaumian coinjoin around a ≈ 0.1 BTC base denomination. Replaced by 2.x; zkSNACKs stopped all coordination on 1 June 2024.',
+                    glance: [['Chain', 'BTC'], ['Since', 'July 2018 (block 530 500)'], ['Scripts', 'P2WPKH only'], ['Coordinator fee', '0.003 % × anonset']],
+                    shape: {
+                        ins: [['Inputs', 'P2WPKH', 'n+', '']],
+                        outs: [['Base level', '≈ 0.1 BTC', '≥ 10', 'mix'], ['Higher levels', '0.2, 0.4 … BTC', '≥ 2 each', 'mix'], ['Change', '', '≤ n', 'change'], ['Coordinator fee', '', '1', 'fee']],
+                        cap: 'Outputs ≤ 2n + 1: n mix outputs, at most n change outputs, one fee output.'
+                    },
+                    checks: [
+                        'Every input and output is P2WPKH; every output script is distinct.',
+                        'At least 10 equal outputs; the most common value is 0.1 ± 0.02 BTC (it drifts slightly down from round to round).',
+                        'At least as many inputs as that most common output.',
+                        'At least two outputs with unique values (change, coordinator fee).',
+                        'Mixing levels (1.1): 2<sup>i</sup> × base, used only when at least two participants get that level.',
+                        'Before block 610 000 (January 2020) one output paid one of two <b>static coordinator addresses</b>; afterwards a new address every round.'
+                    ],
+                    checksV: [['code', 'Dumplings Scanner.cs, Constants.cs'], ['res', 'Schnoering §2.2–2.3; Stütz §2']],
+                    addr: [
+                        { l: 'Static coordinator addresses', note: 'Fee outputs until about block 610 000', vals: [['', 'bc1qs604c7jv6amk4cxqlnvuxv26hv3e48cds4m0ew'], ['', 'bc1qa24tsgchvuxsaccp8vrnkfd85hrcpafg20kmjw']], v: [['code', 'Dumplings Constants.cs WasabiCoordScripts']] }
+                    ],
+                    demix: ['Coinjoins made only of fresh inputs (no remix) give just that one transaction\'s anonymity: 59 of 30 251 Wasabi coinjoins studied.', 'Change outputs are not mixed and link to the inputs.', 'Post-mix outputs consolidated later are linked by common-input ownership.'],
+                    demixV: [['res', 'Stütz et al.']],
+                    tools: ['dumplings', 'crocs', 'mempool'],
+                    src: ['dump', 'schno', 'stutz', 'wblog']
+                },
+                {
+                    id: 'whirlpool', g: 'btc', name: 'Samourai Whirlpool', aka: '', st: 'dead', stt: 'Seized Apr 2024',
+                    sub: '5 × 5 pool coinjoin, 2019–2024',
+                    lede: 'Fixed pools of five-in, five-out coinjoins, entered through a Tx0 transaction that pays the fee. Used by Samourai and Sparrow until the servers were seized on 24 April 2024.',
+                    glance: [['Chain', 'BTC'], ['Mix', '5 in → 5 out'], ['Pools', '0.001 · 0.01 · 0.05 · 0.5 BTC'], ['DOJ volume', '80 000+ BTC with Ricochet']],
+                    shape: WHIRLPOOL_SHAPE,
+                    shape2: {
+                        title: 'Tx0 (entry)',
+                        ins: [['Wallet coins', '', '1+', '']],
+                        outs: [['Premix', 'd + ε (ε = first mix fee)', 'n', 'premix'], ['Pool fee', 'or less with SCODE', '1', 'fee'], ['OP_RETURN', '64-byte masked payload', '1', 'data'], ['Toxic change', '', '0–1', 'change']],
+                        cap: 'Inputs and outputs sorted by BIP-69. At most 3 outputs are not premix.'
+                    },
+                    checks: [
+                        '<b>Mix:</b> exactly 5 inputs and 5 outputs, all distinct P2WPKH scripts (Dumplings also accepts 6–10 when inputs = outputs).',
+                        '<b>Mix:</b> every output equals a pool value; remix inputs equal it exactly, premix inputs are up to 0.0011 BTC above it; 1–4 inputs are above it.',
+                        '<b>Mix:</b> at least one remix input, except each pool\'s genesis mix.',
+                        '<b>Tx0:</b> one OP_RETURN of value 0 carrying 64 bytes (fee version, fee index, 2-byte payload) masked with the coordinator\'s BIP-47 payment code and the first input.',
+                        '<b>Tx0:</b> mempool.space never flags it as a coinjoin, because OP_RETURN transactions are excluded.'
+                    ],
+                    checksV: [['code', 'Tx0Service.java, WhirlpoolFee.java, Dumplings'], ['res', 'Schnoering §2.5; Stütz §3.2']],
+                    amounts: {
+                        rows: [['0.5 BTC', '0.0175 BTC', '2 Aug 2019'], ['0.05 BTC', '0.00175 BTC', '17 Apr 2019'], ['0.01 BTC', '0.0005 BTC', '23 May 2019'], ['0.001 BTC', '0.00005 BTC', '5 Mar 2021']],
+                        head: ['Pool', 'Fee (from Mar 2021)', 'First mix'],
+                        v: [['res', 'Schnoering Table 1, cj_consts.py'], ['off', 'Samourai fee announcement']]
+                    },
+                    addr: [
+                        { l: 'Genesis mixes per pool', note: 'Every later mix chains back to one of these', vals: [['0.05', 'a554db794560458c102bab0af99773883df13bc66ad287c29610ad9bac138926'], ['0.05', '792c0bfde7f6bf023ff239660fb876315826a0a52fd32e78ea732057789b2be0'], ['0.05', '94b0da89431d8bd74f1134d8152ed1c7c4f83375e63bc79f19cf293800a83f52'], ['0.05', 'e04e5a5932e8d42e4ef641c836c6d08d9f0fff58ab4527ca788485a3fceb2416'], ['0.01', 'c6c27bef217583cca5f89de86e0cd7d8b546844f800da91d91a74039c3b40fba'], ['0.01', 'a42596825352055841949a8270eda6fb37566a8780b2aec6b49d8035955d060e'], ['0.01', '4c906f897467c7ed8690576edfcaf8b1fb516d154ef6506a2c4cab2c48821728'], ['0.5', 'b42df707a3d876b24a22b0199e18dc39aba2eafa6dbeaaf9dd23d925bb379c59'], ['0.001', 'ac9566a240a5e037471b1a58ea50206062c13e1a75c0c2de3f21c7053573330a']], v: [['res', 'cj_consts.py WHIRLPOOL_FUNDING_TXS']] }
+                    ],
+                    demix: ['Every mix has a remix input, so all mixes of a pool are found by walking forward from its genesis mix. This finds the mixes, not who is in them.', 'Tx0 change is toxic: unmixed and linked to the deposit. Samourai kept it in the Bad Bank account m/84\'/0\'/2147483644\' (see Derivation paths).', 'Post-mix outputs spent together are linked by common-input ownership.'],
+                    demixV: [['res', 'Stütz §3.2'], ['code', 'Tx0Service.java']],
+                    tools: ['oxt', 'dumplings', 'crocs', 'boltzmann'],
+                    src: ['wpc', 'wpp', 'dump', 'schno', 'stutz', 'crocs', 'sfee', 'dojsam']
+                },
+                {
+                    id: 'ashigaru', g: 'btc', name: 'Ashigaru Whirlpool', aka: '', st: 'live', stt: 'Active',
+                    sub: 'Whirlpool fork, 2025–',
+                    lede: 'An anonymous fork of Samourai that restarted Whirlpool in 2025 with two new pools. Same transaction structure as Samourai Whirlpool.',
+                    glance: [['Chain', 'BTC'], ['Mix', '5 in → 5 out'], ['Pools', '0.025 · 0.25 BTC'], ['Started', '31 May 2025']],
+                    shape: WHIRLPOOL_SHAPE,
+                    checks: ['Same rules as Samourai Whirlpool, matched against the pool values 0.025 BTC (2 500 000 sat) and 0.25 BTC (25 000 000 sat).'],
+                    checksV: [['res', 'cj_consts.py WHIRLPOOL_POOL_SIZES']],
+                    amounts: {
+                        rows: [['0.25 BTC', '0.0125 BTC <span class="tag-unv">news</span>', '6 Jun 2025'], ['0.025 BTC', '0.00125 BTC <span class="tag-unv">news</span>', '31 May 2025']],
+                        head: ['Pool', 'Fee', 'First mix'],
+                        v: [['res', 'cj_consts.py (pools, dates)'], ['unv', 'fee (5 %) only from a news report']]
+                    },
+                    addr: [
+                        { l: 'Genesis mixes', note: '', vals: [['0.025', '737a867727db9a2c981ad622f2fa14b021ce8b1066a001e34fb793f8da833155'], ['0.25', '7784df1182ab86ee33577b75109bb0f7c5622b9fb91df24b65ab2ab01b27dffa']], v: [['res', 'cj_consts.py']] }
+                    ],
+                    demix: ['Same as Samourai Whirlpool: chain walk from the genesis mixes, toxic Tx0 change, post-mix consolidation.'],
+                    demixV: [['res', 'Stütz §3.2']],
+                    tools: ['wobs', 'ashi', 'crocs'],
+                    src: ['crocs', 'atlas', 'wpc']
+                },
+                {
+                    id: 'joinmarket', g: 'btc', name: 'JoinMarket', aka: '', st: 'live', stt: 'Active',
+                    sub: 'Peer-to-peer coinjoin, 2015–',
+                    lede: 'No coordinator: a taker pays makers from an order book to join one coinjoin amount of the taker\'s choice.',
+                    glance: [['Chain', 'BTC'], ['Since', 'Jan 2015 (block 392 300)'], ['Participants', '≥ 3 (default ≥ 4 makers)'], ['Order', 'Random shuffle']],
+                    shape: {
+                        ins: [['Taker + maker inputs', '', '≥ n', '']],
+                        outs: [['Coinjoin amount', 'any value, one per tx', 'n', 'mix'], ['Change', 'makers\' includes their fee', '≤ n', 'change']],
+                        cap: 'Outputs ≤ 2n. A sweeping taker has no change.'
+                    },
+                    checks: [
+                        'n equal outputs (n ≥ 3) and at most n change outputs; at least n distinct input scripts; every output script distinct.',
+                        'Inputs and outputs are <b>randomly shuffled</b>.',
+                        'Native “pit” (default since 0.8.0): all P2WPKH, version 2, nLockTime = current height (1 in 10: up to 99 blocks back).',
+                        'Legacy pit: all P2SH-P2WPKH, version 1, nLockTime 0.',
+                        'No coordinator fee output: makers are paid inside their change.'
+                    ],
+                    checksV: [['code', 'taker.py, wallet.py, configure.py'], ['res', 'Schnoering §2.1']],
+                    extra: {
+                        title: 'Fidelity bonds',
+                        html: '<p>Makers lock coins to rank higher. The bond is a P2WSH output with script <code>&lt;locktime&gt; OP_CHECKLOCKTIMEVERIFY OP_DROP &lt;pubkey&gt; OP_CHECKSIG</code>, from path <code>m/84\'/0\'/0\'/2/n</code> (mixdepth 0 only). The locktime is midnight on the 1st of a month, from January 2020 up to 80 years later. Only the largest UTXO per bond address counts.</p>',
+                        v: [['code', 'mk_freeze_script, FidelityBondMixin, fidelity-bonds.md']]
+                    },
+                    demix: ['Each change output equals one participant\'s inputs minus the coinjoin amount (± fee), so subsets of inputs can be matched to change (“sudoku”).', 'Fidelity bond UTXOs tie a maker\'s wallet to a long-lived, public bond.'],
+                    demixV: [['res', 'Schnoering §2.1'], ['code', 'fidelity-bonds.md']],
+                    tools: ['dumplings', 'mempool', 'boltzmann'],
+                    src: ['jm', 'schno', 'dump']
+                },
+                {
+                    id: 'stonewall', g: 'btc', name: 'Stonewall', aka: 'Samourai, Sparrow', st: 'live', stt: 'In Sparrow',
+                    sub: 'Fake two-party coinjoin',
+                    lede: 'A payment built by one wallet so that it looks like a two-person coinjoin. STONEWALLx2 is the real two-party version.',
+                    glance: [['Chain', 'BTC'], ['Inputs', '2 sets, same owner'], ['Outputs', '4'], ['Needs', 'Funds > 2 × payment']],
+                    shape: {
+                        ins: [['Input set A', 'sender', '', ''], ['Input set B', 'sender', '', '']],
+                        outs: [['Payment', '', '1', 'pay'], ['Decoy', 'same amount', '1', 'mix'], ['Change A', '', '1', 'change'], ['Change B', '', '1', 'change']],
+                        cap: 'Payment and decoy share one value; each input set exceeds the payment.'
+                    },
+                    checks: ['Two input sets, four outputs: payment, an equal decoy and two change outputs.', 'The payee address uses the wallet\'s own script type so all outputs look alike.', 'All inputs actually belong to the sender.'],
+                    checksV: [['off', 'Sparrow “Spending privately”']],
+                    demix: ['If both change outputs or the decoy are later spent together with the sender\'s other coins, the single owner shows.'],
+                    demixV: [['res', 'common-input ownership (Stütz et al.)']],
+                    tools: ['amiexposed', 'boltzmann'],
+                    src: ['sparrow']
+                },
+                {
+                    id: 'ricochet', g: 'btc', name: 'Samourai Ricochet', aka: '', st: 'dead', stt: 'Seized Apr 2024',
+                    sub: 'Extra hops, ~2017–2024',
+                    lede: 'Not a coinjoin: a chain of extra transactions between sender and payee, so the payee sees a few hops of distance.',
+                    glance: [['Chain', 'BTC'], ['Hops', '4 by default'], ['Fee', '200 000 sat (4 hops)'], ['Account', "m/84'/0'/2147483647'"]],
+                    flow: [['Hop 0', 'pays the Ricochet fee'], ['Hop 1', '1 in → 1 out'], ['Hop 2', '1 in → 1 out'], ['Hop 3', '1 in → 1 out'], ['Hop 4', '→ payee']],
+                    flowCap: 'In BIP-47 mode the fee is split over the hops instead (1 in → 2 out). Hops can be timelocked.',
+                    checks: ['A run of 1-in-1-out P2WPKH hops whose amount shrinks only by the miner fee.', 'The run starts at a transaction that pays 200 000 sat (+ 200 000 per hop beyond 4) to the fixed fee address, or BIP-47 fee outputs.'],
+                    checksV: [['code', 'RicochetMeta.java']],
+                    addr: [
+                        { l: 'Ricochet fee address', note: 'Hop-0 fee in non-BIP-47 mode', vals: [['mainnet', 'bc1q52fzmcdqu07j845q7jnwzw9q68s924wdva3lfz'], ['testnet', 'tb1qkymumss6zj0rxy9l3v5vqxqwwffy8jjsyhrkrg']], v: [['code', 'RicochetMeta.java']] }
+                    ],
+                    demix: ['Count back the 1-in-1-out hops to the hop-0 transaction; its inputs are the real sender.'],
+                    demixV: [['code', 'RicochetMeta.java']],
+                    tools: ['mempool'],
+                    src: ['samand', 'dojsam']
+                },
+                {
+                    id: 'cashfusion', g: 'other', name: 'CashFusion', aka: 'Electron Cash', st: 'live', stt: 'Active',
+                    sub: 'BCH / eCash coinjoin',
+                    lede: 'Coordinated coinjoin where each player splits coins into random amounts. Every fusion is tagged in its first output.',
+                    glance: [['Chain', 'BCH, eCash'], ['Players', '≥ 8 per fusion'], ['Scripts', 'P2PKH'], ['Marker', 'OP_RETURN “FUZ\\0”']],
+                    shape: {
+                        ins: [['Inputs', 'P2PKH', 'many', '']],
+                        outs: [['OP_RETURN', '04 46555a00 20 <session hash>', '1st', 'data'], ['Outputs', 'random amounts ≥ 10 000 sat', 'many', 'change']],
+                        cap: 'The marker output has value 0 and is always output 0.'
+                    },
+                    checks: ['Output 0 is <code>OP_RETURN 04 46555a00 20 &lt;32-byte session hash&gt;</code> (“FUZ\\0”).', 'Only P2PKH coins can be fused.', 'Each player brings 11–40 components (inputs + outputs); outputs are at least 10 000 sat.', 'The server waits for at least 8 players, grouped in tiers from the E12 series × 10<sup>4</sup>…10<sup>9</sup> sat.'],
+                    checksV: [['code', 'fusion/util.py, protocol.py, fusion.py, server.py']],
+                    tools: ['xecexp'],
+                    src: ['ec']
+                },
+                {
+                    id: 'dash', g: 'other', name: 'Dash CoinJoin', aka: 'formerly PrivateSend', st: 'live', stt: 'Built in',
+                    sub: 'Masternode coinjoin',
+                    lede: 'Built into Dash Core. Masternodes coordinate rounds over five fixed denominations.',
+                    glance: [['Chain', 'DASH'], ['Participants', '3–20 (mainnet)'], ['Denominations', '5'], ['Collateral', '0.0001 DASH']],
+                    checks: ['Amounts are exactly one of the five denominations below; each is 1/10 000 above a round number, which makes them easy to spot.', 'Mainnet sessions take 3 to 20 participants.', 'Collateral = smallest denomination / 10 (10 000 duffs), at most 4×.'],
+                    checksV: [['code', 'coinjoin/common.h, chainparams.cpp CMainParams']],
+                    amounts: {
+                        rows: [['10.0001 DASH', '(10·COIN) + 10000'], ['1.00001 DASH', '(1·COIN) + 1000'], ['0.100001 DASH', '(COIN/10) + 100'], ['0.0100001 DASH', '(COIN/100) + 10'], ['0.00100001 DASH', '(COIN/1000) + 1']],
+                        head: ['Denomination', 'In source'],
+                        v: [['code', 'vecStandardDenominations']]
+                    },
+                    tools: ['dashexp'],
+                    src: ['dash']
+                },
+                {
+                    id: 'tornado', g: 'contract', name: 'Tornado Cash', aka: '', st: 'mixed', stt: 'Contracts live',
+                    sub: 'Fixed-amount pools, 7 chains',
+                    lede: 'Immutable contracts with fixed-amount pools; a zero-knowledge proof withdraws to any address, usually through a relayer. OFAC designated it on 8 Aug 2022 and removed the sanctions on 21 Mar 2025.',
+                    glance: [['Chains', 'Ethereum + 6 more'], ['ETH pools', '0.1 · 1 · 10 · 100'], ['Deployed', 'block 9 116 966'], ['Sanctions', 'Lifted 21 Mar 2025']],
+                    flow: [['Deposit', 'exactly the pool amount → Deposit event'], ['Pool contract', 'commitment in a Merkle tree'], ['Withdraw', 'proof → new address, often via a relayer']],
+                    checks: ['Calls to a pool or the proxy (addresses below), with msg.value exactly 0.1 / 1 / 10 / 100 ETH.', 'Logs with the Deposit / Withdrawal topics below; Withdrawal names the relayer (topic 1) and its fee.'],
+                    checksV: [['code', 'Tornado.sol, TornadoProxy.sol'], ['calc', 'keccak-256']],
+                    hashes: [
+                        ['Deposit(bytes32 indexed commitment, uint32 leafIndex, uint256 timestamp)', '0xa945e51eec50ab98c161376f0db4cf2aeba3ec92755fe2fcd388bdbbb80ff196', 'Pool event'],
+                        ['Withdrawal(address to, bytes32 nullifierHash, address indexed relayer, uint256 fee)', '0xe9e508bad6d4c3227e881ca19068f099da81b5164dd6d62b2eaf1e8bc6c34931', 'Pool event'],
+                        ['deposit(bytes32)', '0xb214faa5', 'Pool call'],
+                        ['withdraw(bytes,bytes32,bytes32,address,address,uint256,uint256)', '0x21a0adb6', 'Pool call'],
+                        ['deposit(address,bytes32,bytes)', '0x13d98d13', 'Proxy call'],
+                        ['withdraw(address,bytes,bytes32,bytes32,address,address,uint256,uint256)', '0xb438689f', 'Proxy call'],
+                        ['EncryptedNote(address indexed sender, bytes encryptedNote)', '0xfa28df43db3553771f7209dcef046f3bdfea15870ab625dcda30ac58b82b4008', 'Proxy event']
+                    ],
+                    hashesV: [['code', 'Tornado.sol, TornadoProxy.sol'], ['calc', 'keccak-256']],
+                    addr: [
+                        { l: 'Ethereum ETH pools', note: 'All four on the OFAC 2022 list', vals: [['0.1 ETH', '0x12D66f87A04A9E220743712cE6d9bB1B5616B8Fc'], ['1 ETH', '0x47CE0C6eD5B0Ce3d3A51fdb1C52DC66a7c3c2936'], ['10 ETH', '0x910Cbd523D972eb0a6f4cAe4618aD62622b39DbF'], ['100 ETH', '0xA160cdAB225685dA1d56aa342Ad8841c3b53f291']], v: [['code', 'tornado-cli config.js'], ['off', 'OFAC 20220808']] },
+                        { l: 'Ethereum proxy / router', note: '', vals: [['proxy', '0xd90e2f925DA726b50C4Ed8D0Fb90Ad053324F31b']], v: [['code', 'config.js'], ['off', 'OFAC 20220808']] },
+                        { l: 'Ethereum token pools', note: '', more: true, vals: [['DAI 100', '0xD4B88Df4D29F5CedD6857912842cff3b20C8Cfa3'], ['DAI 1000', '0xFD8610d20aA15b7B2E3Be39B396a1bC3516c7144'], ['DAI 10000', '0x07687e702b410Fa43f4cB4Af7FA097918ffD2730'], ['DAI 100000', '0x23773E65ed146A459791799d01336DB287f25334'], ['cDAI 5000', '0x22aaA7720ddd5388A3c0A3333430953C68f1849b'], ['cDAI 50000', '0x03893a7c7463AE47D46bc7f091665f1893656003'], ['cDAI 500000', '0x2717c5e28cf931547B621a5dddb772Ab6A35B701'], ['cDAI 5000000', '0xD21be7248e0197Ee08E0c20D4a96DEBdaC3D20Af'], ['USDC 100', '0xd96f2B1c14Db8458374d9Aca76E26c3D18364307'], ['USDC 1000', '0x4736dCf1b7A3d580672CcE6E7c65cd5cc9cFBa9D'], ['USDT 100', '0x169AD27A470D064DEDE56a2D3ff727986b15D52B'], ['USDT 1000', '0x0836222F2B2B24A3F36f98668Ed8F0B38D1a872f'], ['WBTC 0.1', '0x178169B423a011fff22B9e3F3abeA13414dDD0F1'], ['WBTC 1', '0x610B717796ad172B316836AC95a2ffad065CeaB4'], ['WBTC 10', '0xbB93e510BbCD0B7beb5A853875f9eC60275CF498']], v: [['code', 'config.js']] },
+                        { l: 'Other chains', note: 'BNB Chain, Gnosis, Polygon, Arbitrum, Avalanche, Optimism share one proxy; pool addresses repeat across chains', more: true, vals: [['proxy', '0x0D5550d52428E7e3175bfc9550207e4ad3859b17'], ['0.1', '0x84443CFd09A48AF6eF360C6976C5392aC5023a1F'], ['1', '0xd47438C816c9E7f2E2888E060936a499Af9582b3'], ['10', '0x330bdFADE01eE9bF63C209Ee33102DD334618e0a'], ['100', '0x1E34A77868E19A6647b1f2F47B51ed72dEDE95DD'], ['1000', '0xdf231d99Ff8b6c6CBF4E9B9a945CBAcEF9339178'], ['10000', '0xaf4c0B70B2Ea9FB7487C7CbB37aDa259579fe040'], ['100000', '0xa5C2254e4253490C54cef0a4347fddb8f75A4998'], ['AVAX 500', '0xaf8d1839c3c67cf571aa74B5c12398d4901147B3']], v: [['code', 'config.js netId 56, 100, 137, 42161, 43114, 10']] }
+                    ],
+                    amounts: {
+                        rows: [['Ethereum', 'ETH 0.1 · 1 · 10 · 100; DAI 100 – 100 000; cDAI 5 000 – 5 000 000; USDC / USDT 100 · 1 000; WBTC 0.1 · 1 · 10'], ['BNB, Arbitrum, Optimism', '0.1 · 1 · 10 · 100 of the native coin'], ['Gnosis, Polygon', '100 · 1 000 · 10 000 · 100 000'], ['Avalanche', '10 · 100 · 500 AVAX']],
+                        head: ['Chain', 'Pools'],
+                        v: [['code', 'tornado-cli config.js']]
+                    },
+                    demix: [
+                        '<b>Address match:</b> the same address deposits and withdraws.',
+                        '<b>Unique gas price:</b> before EIP-1559, the same hand-set gas price (e.g. 27.4 gwei) on deposit and withdrawal.',
+                        '<b>Linked addresses:</b> depositor and withdrawer transact with each other outside Tornado (Tutela: 3+ transactions).',
+                        '<b>Multi-denomination:</b> an address\'s withdrawals across pools match another address\'s deposits exactly (addresses with < 3 transactions ignored).',
+                        '<b>TORN mining:</b> anonymity points (from Feb 2021) were fixed per block; claiming them from one address shows how long the funds sat.'
+                    ],
+                    demixV: [['res', 'Tutela §6']],
+                    tools: ['etherscan', 'tutela', 'arkham', 'ofac'],
+                    src: ['tc', 'ofactc', 'delist', 'tutela']
+                },
+                {
+                    id: 'railgun', g: 'contract', name: 'Railgun', aka: '', st: 'live', stt: 'Active',
+                    sub: 'Shielded pool, 4 chains',
+                    lede: 'A shielded-pool contract deployed on four chains. What is visible on-chain is the traffic to and from its proxy contract.',
+                    glance: [['Chains', 'Ethereum, BNB, Polygon, Arbitrum'], ['Deployed', 'Ethereum block 14 737 691'], ['Amounts', 'Any']],
+                    flow: [['Deposit', 'to the Railgun proxy'], ['Inside the pool', 'private balances'], ['Withdraw', 'directly, or through RelayAdapt']],
+                    checks: ['Transactions to or from the proxy contract below; RelayAdapt is used when a relayer submits on the user\'s behalf.'],
+                    checksV: [['code', 'shared-models network-config.ts']],
+                    addr: [
+                        { l: 'Railgun proxy', note: 'Holds the shielded funds', vals: [['Ethereum', '0xfa7093cdd9ee6932b4eb2c9e1cde7ce00b1fa4b9'], ['BNB Chain', '0x590162bf4b50f6576a459b75309ee21d92178a10'], ['Polygon', '0x19b620929f97b7b990801496c3b361ca5def8c71'], ['Arbitrum', '0xFA7093CDD9EE6932B4eb2c9e1cde7CE00B1FA4b9']], v: [['code', 'RailgunProxyContract']] },
+                        { l: 'RelayAdapt', note: '', vals: [['Ethereum', '0xAc9f360Ae85469B27aEDdEaFC579Ef2d052aD405'], ['BNB / Polygon', '0xF82d00fC51F730F42A00F85E74895a2849ffF2Dd'], ['Arbitrum', '0xB4F2d77bD12c6b548Ae398244d7FAD4ABCE4D89b']], v: [['code', 'RelayAdaptContract']] }
+                    ],
+                    tools: ['arkham'],
+                    src: ['rg']
+                },
+                {
+                    id: 'privacypools', g: 'contract', name: 'Privacy Pools', aka: '0xbow', st: 'live', stt: 'Active',
+                    sub: 'Pool with association sets, 2025–',
+                    lede: 'A Tornado-like pool where association-set providers vet deposits. Any amount; a depositor can always leave publicly with ragequit.',
+                    glance: [['Chain', 'Ethereum'], ['Launched', '31 Mar 2025'], ['Amounts', 'Any'], ['Public exit', 'ragequit']],
+                    flow: [['Deposit', 'any amount → Deposited'], ['Pool', 'vetted by association-set providers'], ['Withdraw', 'proof → Withdrawn, or ragequit back to the depositor']],
+                    checks: ['Calls to the Entrypoint or a pool below; logs with the topics below.', 'A Ragequit event can only be emitted for the original depositor and pays them back.'],
+                    checksV: [['code', 'PrivacyPool.sol'], ['off', 'deployments.md']],
+                    hashes: [
+                        ['Deposited(address indexed _depositor, uint256 _commitment, uint256 _label, uint256 _value, uint256 _precommitmentHash)', '0xe3b53cd1a44fbf11535e145d80b8ef1ed6d57a73bf5daa7e939b6b01657d6549', 'Pool event'],
+                        ['Withdrawn(address indexed _processooor, uint256 _value, uint256 _spentNullifier, uint256 _newCommitment)', '0x75e161b3e824b114fc1a33274bd7091918dd4e639cede50b78b15a4eea956a21', 'Pool event'],
+                        ['Ragequit(address indexed _ragequitter, uint256 _commitment, uint256 _label, uint256 _value)', '0xd2b3e868ae101106371f2bd93abc8d5a4de488b9fe47ed122c23625aa7172f13', 'Pool event']
+                    ],
+                    hashesV: [['code', 'IPrivacyPool.sol'], ['calc', 'keccak-256']],
+                    addr: [
+                        { l: 'Ethereum contracts', note: '', vals: [['Entrypoint', '0x6818809eefce719e480a7526d76bd3e561526b46'], ['ETH pool', '0xf241d57c6debae225c0f2e6ea1529373c9a9c9fb'], ['Implementation', '0xdd8aa0560a08e39c0b3a84bba356bc025afbd4c1'], ['Withdraw verifier', '0x022891f938ae7fdc8ab9ead0fbf50aba8c897d6d'], ['Ragequit verifier', '0xa45aca8604a73d80c551faad6355a5c3a5565ec6']], v: [['off', 'privacy-pools-core deployments.md']] }
+                    ],
+                    demix: ['Ragequit publicly links a deposit to its exit, by design.'],
+                    demixV: [['code', 'PrivacyPool.sol ragequit()']],
+                    tools: ['arkham'],
+                    src: ['pp', 'block']
+                },
+                {
+                    id: 'chipmixer', g: 'custodial', name: 'ChipMixer', aka: '', st: 'dead', stt: 'Seized Mar 2023',
+                    sub: 'Custodial, 2017–2023',
+                    lede: 'Deposits were turned into “chips” of equal value and mixed with other users\' chips. Taken down on 15 March 2023.',
+                    glance: [['Chain', 'BTC'], ['Active', 'Aug 2017 – Mar 2023'], ['Seized', '1 909.4 BTC'], ['Europol estimate', '≈ 152 000 BTC']],
+                    flow: [['Deposit', 'to a ChipMixer address'], ['Chips', 'equal-value tokens'], ['Mixed', 'chips pooled with other users\' chips']],
+                    checks: ['No coinjoin to detect. Work from seized or attributed deposit addresses and cluster from there.', 'Chip sizes are not given in DOJ or Europol releases and are left out here.'],
+                    checksV: [['off', 'DOJ EDPA, Europol']],
+                    timeline: [['Aug 2017', 'Starts operating (DOJ)'], ['15 Mar 2023', 'Two domains seized (US); four servers, 7 TB and 1 909.4 BTC seized (Germany); operator Minh Quốc Nguyễn charged']],
+                    timelineV: [['off', 'DOJ EDPA, Europol']],
+                    tools: ['walletexplorer', 'arkham'],
+                    src: ['dojchip', 'euchip']
+                },
+                {
+                    id: 'blender', g: 'custodial', name: 'Blender.io', aka: '', st: 'dead', stt: 'Sanctioned',
+                    sub: 'Custodial, 2017–2022',
+                    lede: 'Custodial mixer used by the Lazarus Group. The first mixer OFAC ever designated, on 6 May 2022.',
+                    glance: [['Chain', 'BTC'], ['Established', '2017 (OFAC)'], ['OFAC SDN', '6 May 2022'], ['Listed addresses', '45']],
+                    checks: ['Match against the 45 OFAC-listed addresses below, then cluster.'],
+                    checksV: [['off', 'OFAC 20220506']],
+                    addr: [{ l: 'OFAC-listed addresses', note: 'OFAC lists one of them twice', more: true, blender: true, v: [['off', 'OFAC 20220506']] }],
+                    tools: ['ofac', 'walletexplorer'],
+                    src: ['ofacbl']
+                },
+                {
+                    id: 'sinbad', g: 'custodial', name: 'Sinbad.io', aka: '', st: 'dead', stt: 'Sanctioned',
+                    sub: 'Custodial, 2022–2023',
+                    lede: 'Custodial mixer designated by OFAC on 29 Nov 2023. Treasury notes some experts see it as Blender.io\'s successor.',
+                    glance: [['Chain', 'BTC'], ['Established', '29 Sep 2022 (OFAC)'], ['OFAC SDN', '29 Nov 2023'], ['Listed addresses', '2']],
+                    checks: ['Match against the two OFAC-listed addresses below, then cluster.'],
+                    checksV: [['off', 'OFAC 20231129']],
+                    addr: [{ l: 'OFAC-listed addresses', note: '', vals: [['', 'bc1qq7p0es3dv5hcynjjf40f2xjjr6qp5py47d2f6n847vduuq9gvnyq7y9ecd'], ['', '1JHdQHkBZiim1cb4hyUh2PbzEbbg6z2TrF']], v: [['off', 'OFAC 20231129']] }],
+                    tools: ['ofac', 'walletexplorer'],
+                    src: ['ofacsb', 'trsb']
+                },
+                {
+                    id: 'bitcoinfog', g: 'custodial', name: 'Bitcoin Fog', aka: '', st: 'dead', stt: 'Convicted',
+                    sub: 'Custodial, 2011–2021',
+                    lede: 'The longest-running darknet mixer. Moved over 1.2 million BTC; its operator Roman Sterlingov was convicted on 12 March 2024.',
+                    glance: [['Chain', 'BTC'], ['Active', '2011 – 2021'], ['Volume', '> 1.2 M BTC'], ['Conviction', '12 Mar 2024']],
+                    checks: ['No on-chain coinjoin pattern; investigators traced it through deposits and payouts.'],
+                    checksV: [['off', 'DOJ OPA']],
+                    tools: ['walletexplorer'],
+                    src: ['dojfog']
+                },
+                {
+                    id: 'helix', g: 'custodial', name: 'Helix', aka: '', st: 'dead', stt: 'Convicted',
+                    sub: 'Custodial, 2014–2017',
+                    lede: 'Darknet mixer linked to the Grams search engine. Operator Larry Dean Harmon pleaded guilty on 18 August 2021.',
+                    glance: [['Chain', 'BTC'], ['Active', '2014 – 2017'], ['Guilty plea', '18 Aug 2021']],
+                    checks: ['No on-chain coinjoin pattern. DOJ: Helix let customers, for a fee, send bitcoin to designated recipients in a way designed to conceal the source.'],
+                    checksV: [['off', 'DOJ OPA']],
+                    tools: ['walletexplorer'],
+                    src: ['dojhelix']
+                }
+            ];
+
+            var BLENDER = ['3K35dyL85fR9ht7UgzPfd1gLRRXQtNTqE3', '3Q5dGfLKkWqWSwYtbMUyc8xGjN5LrRviK4', '3EPqGUw2q89pwPZ1UF8FJspE2AyojSTjdu', '3LhnVMcBq4gsR7aDaRr9XmUo17CuYBV4FN', '3F6bbvS1krsc1qR8FsbTDfYQyvkMm3QvmR', '3JHMz3mTna1gVCZSPp8NgRFiY7phkv5mA8', '32DaxSzUhLBHY2WGSWQYiBSHnRsfQZrrRp', '3MTRvM5QrYZHKo8gh5qKcrPK3RLjxcDCZE', '34pFGsSYbWEritXncW9unZtQQE9dKSvKku', '38ncxqt932N9CcfNfYuHGZgCyR85hDkWBW', '3MD3riFB6U8PykypF6qkvSj8R2SGdUDPn3', '3JUwAS7seL3fh5hxWh9fu3HCiEzjuQLTfg', '3EUjqe9UpmyXCFd6jeu69hoTzndMRfxw9M', '3QEjBiPzw6WZUL4MYMmMU6DY1Y25aVbpQu', '3N3YSDvp4cbhEgNGabQxTN39kEzJmwG8Ah', '3J19qffPT6mxQUcV6k5yVURGZtdhpdGr4y', '33KKjn4exdBJQkTtdWxqpdVsWxrw3LareG', '3GSXNXzyCDoQ1Rhsc7F1jjjFe7DGcHHdcM', '3QJyT8nThEQakbfqgX86YjCK1Sp9hfNCUW', '35hh9dg3wSvUJz9vFk1FsezLE5Fx3Hudk2', '3NDzzVxiLBUs1WPvVGRfCYDTAD2Ua2PvW4', '3DCCgmyKozcZkFBzYb1A2x8abZCpAUTPPk', '3MvQ4gThF4mmuo49p4dBNchcmFHBRZnYfx', '3FBgeJdhiBe22UoSpp51Vd8dPHVa2A4wZX', '3HQDRyzwm82MFmLWtmyikDM9JQEtVT6vAp', '31t4nEpcwyQJT1VuXdAoQZTT5givRDPsNP', '39AALn7eTjdPzLb99hHhD6F7J8QWB3R2Rd', '3LDbNuDkKmLae5r3a5icPA5CQg2Y8F7ogW', '3JLyyLbwciWAC6re87D7mRknXakR4YbnUd', '3ANWhUnHujdwbw2jEuGSRH6bvFsD9BqEy9', '32fbAZMTaQxNd2fAue1PgsiPgWfcsHBQQt', '3HupEUfKmMhvhXqf8TMoPAyqDcRC1kpe65', '34kEYgpijvCmjvahRXXQEnBH76UGJVx2wg', '3GYbbYkvqvjF5oYhaKCgQYCvcVE1JENk6J', '3BazbaTP8ELJUEfPBV9z5HXEdgBziV9p7W', '3GMfGEDYMTq9G8dEHet1zLtUFJwYwSNa3Y', '38LjCapRrJEW7w2zwbyS15P9D9UGPjWS44', '36XqYWGvUQwBrYLRVuegN4pJJJSPWL1WEu', '37g6WgqedzZx6nx51tYgssNG8Hnknyj5nL', '3QAdoc1rDCt8dii1GVPJXvvK6CEJLzCRZw', '32PsiT8itBrEF84ebdaF82yBUEcz5Wc6uY', '3B4G1M8eF3cThbeMwhEWkKzczw9QoNTGak', '34ETiHfQWEYFCCaXmEeQWVmhFH5vz2JMvd', '3PyzSbFj3hbQQjTzDzyLSgvFVDjB7yw4Cj', '15PggTG7YhJKiE6B16vkKzA1YDTZipXEX4'];
+
+            /* ================= identify table ================= */
+            var CMP_HEAD = ['Type', 'Inputs → outputs', 'Equal outputs', 'Scripts', 'Order', 'Tell-tale sign'];
+            var CMP = [
+                ['wasabi2', 'Wasabi 2.x', '50+ → many', 'Standard denominations (2ⁿ, 3ⁿ, 1-2-5 …)', 'P2WPKH, P2TR', 'Value, descending', '> 80 % of outputs are standard denominations'],
+                ['wasabi1', 'Wasabi 1.x', 'n+ → ≤ 2n + 1', '≥ 10 at ≈ 0.1 BTC, plus 2ⁱ levels', 'P2WPKH', '—', 'Most common output 0.1 ± 0.02 BTC'],
+                ['whirlpool', 'Whirlpool mix', '5 → 5', 'All 5 = pool value', 'P2WPKH', '—', 'Pool values 0.001 / 0.01 / 0.05 / 0.5 (Ashigaru 0.025 / 0.25) BTC'],
+                ['whirlpool', 'Whirlpool Tx0', '1+ → n + 2–3', 'n premix = pool + ε', 'Bech32', 'BIP-69', 'OP_RETURN with 64 bytes + one fee output'],
+                ['joinmarket', 'JoinMarket', '≥ n → ≤ 2n', 'n ≥ 3 at any value', 'All P2WPKH (or all P2SH-P2WPKH)', 'Random', 'nLockTime ≈ current height, no fee output'],
+                ['stonewall', 'Stonewall', '2 sets → 4', 'Exactly 2', 'Wallet\'s own type', '—', 'Payment + equal decoy + 2 change'],
+                ['ricochet', 'Ricochet', '1 → 1, repeated', 'None', 'P2WPKH', '—', 'Hop chain starting with a 200 000 sat fee'],
+                ['cashfusion', 'CashFusion', 'many → many', 'None (random)', 'P2PKH', '—', 'Output 0: OP_RETURN 46555a00 …'],
+                ['dash', 'Dash CoinJoin', '3–20 users', 'Dash denominations', '—', '—', 'Amounts like 0.100001 DASH']
+            ];
+
+            var TERMS = [
+                ['Equal outputs / anonset', 'Outputs of the same value can\'t be told apart. Their count is each output\'s anonymity set within that transaction.'],
+                ['Coordinator', 'A server that builds the transaction from blinded registrations (Wasabi, Whirlpool, CashFusion). JoinMarket has none: the taker builds it.'],
+                ['Pre-mix, post-mix, remix', 'Coins about to be mixed, coins out of a mix, and post-mix coins going into another mix.'],
+                ['Toxic change', 'The leftover that didn\'t fit a denomination. Not mixed, and it links straight back to the inputs.'],
+                ['Custodial mixer', 'Takes deposits into its own wallets and pays out other coins. Nothing on-chain looks like a coinjoin.'],
+                ['Smart-contract pool', 'Deposits and withdrawals are public events; the proof hides only which deposit a withdrawal belongs to.']
+            ];
+
+            /* ================= helpers ================= */
+            function esc(s) {
+                return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
+            }
+            function badges(list) {
+                return (list || []).map(function (x) {
+                    var v = V[x[0]];
+                    return '<span class="vb ' + v[0] + '" title="' + esc(v[2]) + '">' + v[1] + '</span>' + (x[1] ? '<span>' + esc(x[1]) + '</span>' : '');
+                }).join('');
+            }
+            function verified(list) {
+                return list && list.length ? '<div class="verified">' + badges(list) + '</div>' : '';
+            }
+            function arrow() {
+                return '<svg viewBox="0 0 54 24" fill="none" aria-hidden="true"><path d="M4 12h42M38 5l8 7-8 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+            }
+            function ux(u) {
+                return '<div class="ux ' + (u[3] ? 'k-' + u[3] : '') + '"><span><b>' + esc(u[0]) + '</b>' + (u[1] ? ' <span style="color:var(--text-muted)">' + esc(u[1]) + '</span>' : '') + '</span>' + (u[2] ? '<span class="ux-n">' + (/^[0-9]/.test(u[2]) ? '×' : '') + esc(u[2]) + '</span>' : '') + '</div>';
+            }
+            function txDiagram(sh) {
+                return '<div class="tx"><div class="tx-col"><div class="tx-h">Inputs</div>' + sh.ins.map(ux).join('') + '</div>' +
+                    '<div class="tx-mid">' + arrow() + '</div>' +
+                    '<div class="tx-col"><div class="tx-h">Outputs</div>' + sh.outs.map(ux).join('') + '</div></div>' +
+                    (sh.cap ? '<p class="tx-cap">' + esc(sh.cap) + '</p>' : '');
+            }
+            function flowDiagram(f, cap) {
+                return '<div class="flow">' + f.map(function (n, i) {
+                    return (i ? '<span class="farrow">→</span>' : '') + '<div class="fnode"><b>' + esc(n[0]) + '</b><span>' + esc(n[1]) + '</span></div>';
+                }).join('') + '</div>' + (cap ? '<p class="tx-cap">' + esc(cap) + '</p>' : '');
+            }
+            function copyBtn() {
+                return '<button class="copy" type="button" title="Copy">copy</button>';
+            }
+            function valRow(v) {
+                return '<div class="val">' + (v[0] ? '<span class="val-k">' + esc(v[0]) + '</span>' : '') + '<code>' + esc(v[1]) + '</code>' + copyBtn() + '</div>';
+            }
+            function ww2Denoms() {
+                var min = 5000, max = 134375000000, set = {};
+                [[1, 2], [1, 3], [2, 3], [1, 10], [2, 10], [5, 10]].forEach(function (kb) {
+                    for (var v = kb[0]; v <= max; v *= kb[1]) {
+                        if (v >= min) set[v] = true;
+                    }
+                });
+                return Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
+            }
+            var WW2 = ww2Denoms();
+
+            /* ================= search text ================= */
+            function strip(s) { return String(s).replace(/<[^>]+>/g, ' '); }
+            function norm(s) { return strip(s).toLowerCase().replace(/[’′]/g, "'").replace(/\s+/g, ' '); }
+            S.forEach(function (s) {
+                var parts = [JSON.stringify(s)];
+                if (s.id === 'blender') parts.push(BLENDER.join(' '));
+                if (s.id === 'wasabi2') parts.push(WW2.join(' '));
+                (s.tools || []).forEach(function (id) { var t = TOOLS.find(function (x) { return x.id === id; }); if (t) parts.push(t.name); });
+                s._text = norm(parts.join(' ').replace(/\\u[0-9a-f]{4}/g, ' '));
+            });
+
+            /* ================= rendering ================= */
+            var state = { group: '', q: '', sel: null };
+            try { state.sel = localStorage.getItem('mixers.svc'); } catch (e) { /* ignored */ }
+            if (!S.some(function (s) { return s.id === state.sel; })) state.sel = S[0].id;
+
+            var listEl = document.getElementById('svc-list');
+            var selectEl = document.getElementById('svc-select');
+            var detailEl = document.getElementById('detail');
+            var paneEl = document.getElementById('pane');
+            var qEl = document.getElementById('q');
+            var chipsEl = document.getElementById('group-chips');
+
+            chipsEl.innerHTML = [['', 'All']].concat(GROUPS).map(function (g) {
+                return '<button class="chip" type="button" data-g="' + g[0] + '" aria-pressed="' + (g[0] === '' ? 'true' : 'false') + '">' + esc(g[1].replace(' coinjoin', '').replace(' mixers', '')) + '</button>';
+            }).join('');
+
+            function terms() { return norm(state.q).trim().split(' ').filter(Boolean); }
+            function matches(s) {
+                if (state.group && s.g !== state.group) return false;
+                var t = terms();
+                return t.every(function (w) { return s._text.indexOf(w) !== -1; });
+            }
+
+            function renderList() {
+                var vis = S.filter(matches);
+                var html = '';
+                GROUPS.forEach(function (g) {
+                    var items = vis.filter(function (s) { return s.g === g[0]; });
+                    if (!items.length) return;
+                    html += '<div class="svc-group">' + esc(g[1]) + '</div>' + items.map(function (s) {
+                        return '<button class="svc" type="button" data-id="' + s.id + '" aria-current="' + (s.id === state.sel) + '"><i class="dot ' + s.st + '"></i><span class="svc-text"><span class="svc-name">' + esc(s.name) + '</span><span class="svc-sub">' + esc(s.sub) + '</span></span></button>';
+                    }).join('');
+                });
+                listEl.innerHTML = html || '<div class="svc-empty">No service matches.</div>';
+                selectEl.innerHTML = vis.map(function (s) {
+                    return '<option value="' + s.id + '"' + (s.id === state.sel ? ' selected' : '') + '>' + esc(s.name) + '</option>';
+                }).join('') || '<option>No service matches</option>';
+                return vis;
+            }
+
+            function block(title, inner, v) {
+                return '<section class="block"><h3>' + esc(title) + '</h3>' + inner + verified(v) + '</section>';
+            }
+
+            function renderDetail() {
+                var s = S.find(function (x) { return x.id === state.sel; });
+                if (!s) { detailEl.innerHTML = ''; return; }
+                var h = '';
+                h += '<header class="d-head"><div><h2>' + esc(s.name) + (s.aka ? '<span class="aka">' + esc(s.aka) + '</span>' : '') + '</h2><p class="lede">' + esc(s.lede) + '</p></div><span class="st ' + s.st + '">' + esc(s.stt) + '</span></header>';
+                h += '<div class="glance">' + s.glance.map(function (g) {
+                    return '<div class="tile"><div class="tile-k">' + esc(g[0]) + '</div><div class="tile-v">' + esc(g[1]) + '</div></div>';
+                }).join('') + '</div>';
+
+                var shape = '';
+                if (s.shape) shape += (s.shape2 ? '<h4>Mix</h4>' : '') + txDiagram(s.shape);
+                if (s.shape2) shape += '<h4>' + esc(s.shape2.title) + '</h4>' + txDiagram(s.shape2);
+                if (s.flow) shape += flowDiagram(s.flow, s.flowCap);
+                if (shape) h += block(s.flow ? 'How funds move' : 'Transaction shape', shape);
+
+                h += block('How to recognise it', '<ol class="checks">' + s.checks.map(function (c) { return '<li>' + c + '</li>'; }).join('') + '</ol>', s.checksV);
+
+                if (s.hashes) {
+                    h += block('Event topics and selectors', '<div class="mini-wrap"><table class="mini"><thead><tr><th>Signature</th><th>Hash</th><th>Kind</th></tr></thead><tbody>' +
+                        s.hashes.map(function (r) {
+                            return '<tr><td class="mono" style="font-size:12px">' + esc(r[0]) + '</td><td><div class="val"><code>' + esc(r[1]) + '</code>' + copyBtn() + '</div></td><td style="white-space:nowrap;color:var(--text-muted)">' + esc(r[2]) + '</td></tr>';
+                        }).join('') + '</tbody></table></div>', s.hashesV);
+                }
+
+                if (s.amounts) {
+                    var a = s.amounts, inner = a.html || '';
+                    if (a.rows) {
+                        inner = '<div class="mini-wrap"><table class="mini"><thead><tr>' + a.head.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+                            a.rows.map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td' + (i === 0 ? ' class="m"' : '') + '>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+                    }
+                    h += block(s.id === 'dash' ? 'Denominations' : s.id === 'wasabi2' ? 'Denominations and fees' : 'Pools and fees', inner, a.v);
+                }
+
+                if (s.extra) h += block(s.extra.title, s.extra.html, s.extra.v);
+
+                if (s.addr) {
+                    h += block('Addresses, contracts and transactions', s.addr.map(function (a) {
+                        var vals = a.blender ? BLENDER.map(function (x) { return ['', x]; }) : a.vals;
+                        var first = a.more ? vals.slice(0, 1) : vals;
+                        var rest = a.more ? vals.slice(1) : [];
+                        return '<div class="addr"><div class="addr-l">' + esc(a.l) + '</div>' + (a.note ? '<div class="addr-note">' + esc(a.note) + '</div>' : '') +
+                            '<div class="vals">' + first.map(valRow).join('') + '</div>' +
+                            (rest.length ? '<details class="more"><summary>' + rest.length + ' more</summary><div class="vals">' + rest.map(valRow).join('') + '</div></details>' : '') +
+                            '<div class="verified" style="border:0;padding-top:0;margin-top:6px">' + badges(a.v) + '</div></div>';
+                    }).join(''));
+                }
+
+                if (s.timeline) {
+                    h += block('Timeline', '<div class="mini-wrap"><table class="mini"><tbody>' + s.timeline.map(function (t) {
+                        return '<tr><td class="m">' + esc(t[0]) + '</td><td>' + esc(t[1]) + '</td></tr>';
+                    }).join('') + '</tbody></table></div>', s.timelineV);
+                }
+
+                if (s.demix) h += block('What can link users back', '<ul class="bul">' + s.demix.map(function (d) { return '<li>' + d + '</li>'; }).join('') + '</ul>', s.demixV);
+
+                if (s.tools && s.tools.length) {
+                    h += block('Look it up', '<div class="links">' + s.tools.map(function (id) {
+                        var t = TOOLS.find(function (x) { return x.id === id; });
+                        if (!t) return '';
+                        return t.url && t.st !== 'dead' ? '<a href="' + esc(t.url) + '" target="_blank" rel="noopener">' + esc(t.name) + '</a>' : '<span class="nolink">' + esc(t.name) + ' (' + esc(t.stt.toLowerCase()) + ')</span>';
+                    }).join('') + '</div>');
+                }
+
+                h += block('Sources', '<ul class="src">' + s.src.map(function (k) {
+                    var x = SRC[k];
+                    return '<li><a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + esc(x[0]) + '</a></li>';
+                }).join('') + '</ul>');
+
+                detailEl.innerHTML = h;
+                if (s.id === 'wasabi2') {
+                    var d = document.getElementById('ww2-denoms');
+                    var hit = terms();
+                    if (d) d.innerHTML = WW2.map(function (v) {
+                        var label = v.toLocaleString('en-US').replace(/,/g, ' ');
+                        return hit.indexOf(String(v)) !== -1 ? '<mark>' + label + '</mark>' : '<span>' + label + '</span>';
+                    }).join('');
+                    if (d && d.querySelector('mark')) d.parentNode.open = true;
+                }
+                highlight();
+            }
+
+            function highlight() {
+                var t = terms().filter(function (w) { return w.length >= 2; });
+                if (!t.length) return;
+                var re = new RegExp('(' + t.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'gi');
+                var walker = document.createTreeWalker(detailEl, NodeFilter.SHOW_TEXT, null);
+                var nodes = [], n;
+                while ((n = walker.nextNode())) { if (re.test(n.nodeValue)) nodes.push(n); re.lastIndex = 0; }
+                nodes.forEach(function (node) {
+                    var frag = document.createDocumentFragment(), last = 0, txt = node.nodeValue, m;
+                    re.lastIndex = 0;
+                    while ((m = re.exec(txt))) {
+                        frag.appendChild(document.createTextNode(txt.slice(last, m.index)));
+                        var mk = document.createElement('mark'); mk.textContent = m[0]; frag.appendChild(mk);
+                        last = m.index + m[0].length;
+                    }
+                    frag.appendChild(document.createTextNode(txt.slice(last)));
+                    node.parentNode.replaceChild(frag, node);
+                });
+                var firstMark = detailEl.querySelector('mark');
+                if (firstMark) {
+                    var det = firstMark.closest('details');
+                    if (det) det.open = true;
+                    if (!isNarrow()) firstMark.scrollIntoView({ block: 'center' });
+                }
+            }
+
+            function isNarrow() {
+                return window.matchMedia('(max-width: 640px)').matches;
+            }
+
+            function select(id) {
+                state.sel = id;
+                try { localStorage.setItem('mixers.svc', id); } catch (e) { /* ignored */ }
+                renderList();
+                showView('services');
+                paneEl.scrollTop = 0;
+                renderDetail();
+            }
+
+            function refresh() {
+                var vis = renderList();
+                if (!vis.length) {
+                    detailEl.innerHTML = '<section class="block"><h3>No service matches</h3><p style="color:var(--text-muted)">Nothing matches “' + esc(state.q) + '”' + (state.group ? ' in this group' : '') + '. Try part of an address, txid, hash or name.</p></section>';
+                    return;
+                }
+                if (vis.length && !vis.some(function (s) { return s.id === state.sel; })) {
+                    state.sel = vis[0].id;
+                    renderList();
+                }
+                renderDetail();
+            }
+
+            listEl.addEventListener('click', function (e) {
+                var b = e.target.closest('.svc');
+                if (b) select(b.getAttribute('data-id'));
+            });
+            selectEl.addEventListener('change', function () { select(selectEl.value); });
+            qEl.addEventListener('input', function () { state.q = qEl.value; refresh(); });
+            chipsEl.addEventListener('click', function (e) {
+                var b = e.target.closest('.chip');
+                if (!b) return;
+                state.group = b.getAttribute('data-g');
+                Array.prototype.forEach.call(chipsEl.children, function (c) { c.setAttribute('aria-pressed', c === b ? 'true' : 'false'); });
+                refresh();
+            });
+            document.addEventListener('click', function (e) {
+                var b = e.target.closest('.copy');
+                if (!b) return;
+                var code = b.parentNode.querySelector('code');
+                var text = code ? code.textContent : '';
+                function done(ok) { b.textContent = ok ? 'copied' : 'select'; setTimeout(function () { b.textContent = 'copy'; }, 1200); }
+                try {
+                    navigator.clipboard.writeText(text).then(function () { done(true); }, function () { selectText(code); done(false); });
+                } catch (err) { selectText(code); done(false); }
+            });
+            function selectText(el) {
+                try { var r = document.createRange(); r.selectNodeContents(el); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) { /* ignored */ }
+            }
+
+            /* ================= tabs ================= */
+            var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+            function showView(name) {
+                var current = document.getElementById('view-' + name);
+                if (current && current.hidden) paneEl.scrollTop = 0;
+                tabs.forEach(function (t) { t.setAttribute('aria-selected', t.getAttribute('data-view') === name ? 'true' : 'false'); });
+                Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.hidden = v.id !== 'view-' + name; });
+            }
+            tabs.forEach(function (t) { t.addEventListener('click', function () { showView(t.getAttribute('data-view')); }); });
+
+            /* ================= identify ================= */
+            document.getElementById('cmp').innerHTML = '<thead><tr>' + CMP_HEAD.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+                CMP.map(function (r) {
+                    return '<tr data-id="' + r[0] + '">' + r.slice(1).map(function (c, i) { return '<td' + (i === 5 ? ' class="tell"' : '') + '>' + esc(c) + '</td>'; }).join('') + '</tr>';
+                }).join('') + '</tbody>';
+            document.getElementById('cmp').addEventListener('click', function (e) {
+                var tr = e.target.closest('tr[data-id]');
+                if (!tr) return;
+                showView('services');
+                state.q = ''; qEl.value = ''; state.group = '';
+                Array.prototype.forEach.call(chipsEl.children, function (c) { c.setAttribute('aria-pressed', c.getAttribute('data-g') === '' ? 'true' : 'false'); });
+                select(tr.getAttribute('data-id'));
+            });
+            document.getElementById('terms').innerHTML = TERMS.map(function (t) {
+                return '<div class="card"><h3>' + esc(t[0]) + '</h3><p>' + esc(t[1]) + '</p></div>';
+            }).join('');
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === '/' && document.activeElement !== qEl &&
+                    !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+                    e.preventDefault();
+                    showView('services');
+                    qEl.focus();
+                } else if (e.key === 'Escape' && document.activeElement === qEl && qEl.value) {
+                    qEl.value = '';
+                    state.q = '';
+                    refresh();
+                }
+            });
+
+            refresh();
+        })();
+    </script>
+</body>
+
+</html>
