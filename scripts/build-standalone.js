@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Produces a single, self-contained HTML file of the whole toolbox (CyberChef excluded)
-// into release/:
+// Produces a single, self-contained HTML file of the whole toolbox into release/:
 //
 //   CryptoToolbox-<ver>.html
 //        Everything baked into one file: the Toolbox shell (style.css + script.js), every
 //        tool in the sidebar with all of its local stylesheets and scripts, and the
-//        documentation pages and PDFs. CyberChef (~75 MB, 134 files, wasm) is left out and
-//        its sidebar entry is hidden in this version.
+//        documentation pages and PDFs. CyberChef is built separately by
+//        standalone-cyberchef.js: gzipped, without OCR and without the duplicate
+//        .gz/.br files (about 15 MB instead of 73 MB).
 //
 // Why: some managed Windows machines (Edge with the IntranetFileLinksEnabled policy) block
 // every file:// navigation a page starts itself, so the normal version can't show its tools
@@ -26,13 +26,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { stripHtml } = require('./strip-comments');
+const { buildCyberChefPage } = require('./standalone-cyberchef');
 
 const ROOT = path.join(__dirname, '..');
 const RELEASE_DIR = path.join(ROOT, 'release');
 const TOOLBOX_HTML = path.join(ROOT, 'Toolbox.html');
 
 // Sidebar entries that are not baked in (their entries are hidden in the standalone file).
-const EXCLUDE = [/^tools\/CyberChef\//i];
+const EXCLUDE = [];
+
+// Sidebar entries with their own builder instead of the generic inlining.
+const CUSTOM = {
+    'tools/CyberChef/index.html': () => {
+        const cc = buildCyberChefPage(ROOT);
+        log(`CyberChef: ${cc.modules} modules embedded gzipped, left out: ${cc.omitted.join(', ')}`);
+        return cc.html;
+    },
+};
 
 function log(msg) {
     console.log(`build-standalone: ${msg}`);
@@ -178,7 +188,9 @@ function main() {
         if (!file) throw new Error(`sidebar entry ${src} does not exist on disk`);
 
         let entry;
-        if (/\.pdf$/i.test(file)) {
+        if (CUSTOM[rel]) {
+            entry = { kind: 'html', data: stripHtml(CUSTOM[rel](), rel, stats.stripped) };
+        } else if (/\.pdf$/i.test(file)) {
             entry = { kind: 'pdf', data: fs.readFileSync(file).toString('base64') };
         } else if (/\.html?$/i.test(file)) {
             entry = { kind: 'html', data: stripHtml(inlineDocument(file, stats), rel, stats.stripped) };

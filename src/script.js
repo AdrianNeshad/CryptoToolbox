@@ -78,7 +78,7 @@ function loadStandaloneFrame(frame, src) {
     frame.srcdoc = entry.data.split('__CRYPTOTOOLBOX_THEME__').join(currentTheme());
 }
 
-// Sidebar entries that are not baked into the standalone file (CyberChef) are removed.
+// Sidebar entries that are not baked into the standalone file are removed.
 function removeMissingStandaloneEntries() {
     if (!STANDALONE) return;
     document.querySelectorAll('.nav-item[data-type="frame"]').forEach((item) => {

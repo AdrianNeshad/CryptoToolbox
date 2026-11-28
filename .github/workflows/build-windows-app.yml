@@ -98,7 +98,7 @@ jobs:
 
             - **CryptoToolbox${{ steps.version.outputs.version }}.zip** — Browser version, unzip and open `Toolbox.html`.
             - **CryptoToolbox${{ steps.version.outputs.version }}.exe** — Windows app, just download and open as usual.
-            - **CryptoToolbox-${{ steps.version.outputs.version }}.html** — Single-file browser version (everything except CyberChef), just open it in the browser.
+            - **CryptoToolbox-${{ steps.version.outputs.version }}.html** — Single-file browser version (all tools, CyberChef without OCR), just open it in the browser.
 
           files: |
             release/CryptoToolbox${{ steps.version.outputs.version }}.zip
