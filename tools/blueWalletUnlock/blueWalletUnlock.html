@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob: data:; media-src 'self' blob: data:; base-uri 'self'; form-action 'self'">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BlueWallet Unlock</title>
+    <script>
+        (function () {
+            try {
+                var params = new URLSearchParams(location.search);
+                var fromParent = params.get('theme');
+                var saved = localStorage.getItem('theme');
+                var theme = (fromParent === 'light' || fromParent === 'dark') ? fromParent
+                    : (saved === 'light' || saved === 'dark') ? saved : 'dark';
+                document.documentElement.setAttribute('data-theme', theme);
+                if (fromParent === 'light' || fromParent === 'dark') {
+                    localStorage.setItem('theme', fromParent);
+                }
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <div id="container">
+
+        <header class="page-header">
+            <h1>BlueWallet Unlock</h1>
+            <p>Dictionary attack that unlocks a password-encrypted BlueWallet storage blob and extracts the
+                wallet seed phrases &mdash; everything runs locally on your computer.</p>
+        </header>
+
+        <!-- Steps 1 & 2 side by side -->
+        <div class="panel-row">
+
+            <!-- Step 1: wallet file -->
+            <div class="panel">
+                <div class="panel-head">
+                    <span class="step-num">1</span>
+                    <span class="panel-title">Choose wallet data</span>
+                </div>
+                <p class="hint">The encrypted BlueWallet <code>data</code> value from the device storage, or a file
+                    containing one or more <code>U2FsdGVkX1…</code> or <code>v2:…</code> blobs (buckets). Every bucket
+                    is attacked, so a real + decoy (plausible-deniability) set is recovered in one run.</p>
+                <div class="file-row">
+                    <button type="button" class="secondary" id="wallet-btn">Choose wallet file…</button>
+                    <span class="file-name" id="wallet-name">No file selected</span>
+                </div>
+                <input type="file" id="wallet-input" hidden>
+                <textarea id="wallet-text" spellcheck="false" autocomplete="off"
+                    placeholder="Paste the encrypted blob here, e.g.&#10;U2FsdGVkX1…&#10;or&#10;[&quot;U2FsdGVkX1…&quot;, &quot;v2:…&quot;]"></textarea>
+            </div>
+
+            <!-- Step 2: password list -->
+            <div class="panel">
+                <div class="panel-head">
+                    <span class="step-num">2</span>
+                    <span class="panel-title">Password list</span>
+                </div>
+                <p class="hint">Paste one password per line, or load a <code>.txt</code> file.</p>
+                <div class="file-row">
+                    <button type="button" class="secondary" id="pw-btn">Load .txt file…</button>
+                    <span class="file-name" id="pw-name"></span>
+                    <span class="pw-count" id="pw-count"></span>
+                </div>
+                <input type="file" id="pw-input" accept=".txt,text/plain" hidden>
+                <textarea id="pw-list" spellcheck="false" autocomplete="off"
+                    placeholder="password1&#10;password2&#10;password3&#10;…"></textarea>
+            </div>
+
+        </div><!-- /panel-row -->
+
+        <!-- Progress -->
+        <div class="progress-wrap display-none" id="progress-wrap">
+            <div class="progress-track">
+                <div class="progress-bar" id="progress-bar"></div>
+            </div>
+            <div class="progress-status" id="progress-status"></div>
+        </div>
+
+        <!-- Log / output (the result banner appears at the top of the same box) -->
+        <div class="output-wrap">
+            <div class="output-head">
+                <span>Output</span>
+                <div class="output-head-actions">
+                    <button id="run-btn">Run</button>
+                    <button id="stop-btn" class="danger display-none">Stop</button>
+                    <button type="button" class="clear-btn" id="clear-btn">Clear</button>
+                </div>
+            </div>
+            <div class="result-panel display-none" id="result-panel">
+                <div class="result-title" id="result-title"></div>
+                <div class="result-body" id="result-body"></div>
+            </div>
+            <pre id="output">Waiting to run…</pre>
+        </div>
+
+        <div id="toast" class="toast"></div>
+
+    </div>
+
+    <script src="script.js"></script>
+
+</body>
+
+</html>

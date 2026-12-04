@@ -67,6 +67,7 @@ The **single-file version** (`CryptoToolbox-<version>.html`) has every tool bake
 | MetaMask Vault Decryptor | Brute-force MetaMask vault (dictionary attack) |
 | Ethereum Keystore Unlock | Brute-force Ethereum keystore (dictionary attack) |
 | DeFiChain Wallet Unlock | Brute-force DeFiChain Light Wallet passcode (6-digit sweep) |
+| BlueWallet Unlock | Brute-force BlueWallet Salted__ and v2 formats (dictionary attack) |
 | Proton Wallet Decryptor | Decrypt Proton Wallets |
 
 ## Add your own tool
